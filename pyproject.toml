@@ -1,7 +1,7 @@
 [project]
 name = "py-explosive"
 version = "0.1.0"
-description = "Add your description here"
+description = "Structured hexahedral mesh generation and LS-DYNA keyword tools"
 readme = "README.md"
 authors = [
     { name = "SiliconSiliconGrass", email = "indexguo@163.com" }
@@ -14,9 +14,6 @@ dependencies = [
     "pillow>=11",
     "plotly>=5.24",
 ]
-
-[project.scripts]
-py-explosive = "py_explosive:main"
 
 [build-system]
 requires = ["uv_build>=0.13.4,<0.14.0"]
