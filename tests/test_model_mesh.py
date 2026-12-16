@@ -56,6 +56,15 @@ class InterpolationTest(unittest.TestCase):
             [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [1.0, 2.0], [1.0, 3.0]],
         )
 
+    def test_reverse_bottom_flips_parameter_direction(self) -> None:
+        bottom = segment((0.0, 0.0), (1.0, 0.0))
+        right = segment((1.0, 0.0), (1.0, 1.0))
+        top = segment((0.0, 1.0), (1.0, 1.0))
+        left = segment((0.0, 0.0), (0.0, 1.0))
+        grid = Coons(2, 2, reverse_bottom=True)([bottom, left, top, right])
+        np.testing.assert_allclose(grid[0, 0], [1.0, 0.0])
+        np.testing.assert_allclose(grid[-1, 0], [0.0, 0.0])
+
     def test_shared_edge_identity_reuses_nodes(self) -> None:
         shared = segment((1.0, 1.0), (1.0, 0.0))
         mesh = Mesh2D()

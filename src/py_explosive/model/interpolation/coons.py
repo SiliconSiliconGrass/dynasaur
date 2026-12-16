@@ -34,11 +34,18 @@ class Coons:
     edge from the patch corners. The corner points must still agree.
     """
 
-    def __init__(self, u_cells: int, v_cells: int) -> None:
+    def __init__(
+        self,
+        u_cells: int,
+        v_cells: int,
+        *,
+        reverse_bottom: bool = False,
+    ) -> None:
         if u_cells < 1 or v_cells < 1:
             raise ValueError("Coons divisions must be positive")
         self.u_cells = int(u_cells)
         self.v_cells = int(v_cells)
+        self.reverse_bottom = bool(reverse_bottom)
 
     def __call__(self, edges: Sequence[Edge]) -> np.ndarray:
         if len(edges) != 4:
@@ -47,6 +54,8 @@ class Coons:
             raise TypeError("Coons edges must be Edge instances")
 
         bottom = edges[0].sample(self.u_cells)
+        if self.reverse_bottom:
+            bottom = bottom[::-1]
         right = _orient_sample(edges[1], self.v_cells, bottom[-1])
         left = _orient_sample(edges[3], self.v_cells, bottom[0])
         top = _orient_sample(edges[2], self.u_cells, left[-1])
@@ -76,4 +85,7 @@ class Coons:
         return bottom_part + top_part + left_part + right_part - bilinear
 
     def __repr__(self) -> str:
-        return f"Coons(u_cells={self.u_cells}, v_cells={self.v_cells})"
+        return (
+            f"Coons(u_cells={self.u_cells}, v_cells={self.v_cells}, "
+            f"reverse_bottom={self.reverse_bottom})"
+        )
