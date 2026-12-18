@@ -37,7 +37,8 @@ class Mesh2D:
     ) -> Mesh2D:
         """Interpolate and append one four-sided region.
 
-        Edge order is ``bottom, right, top, left``. Passing the exact same
+        Interpolators may expose an ``order_edges`` method to normalize an
+        arbitrary closed edge ordering before meshing. Passing the exact same
         ``Edge`` object to another region reuses every sampled boundary node.
         """
         edge_list = list(edges)
@@ -47,6 +48,19 @@ class Mesh2D:
             raise TypeError("mesh region edges must be Edge instances")
         if len({id(edge) for edge in edge_list}) != 4:
             raise ValueError("one Edge object cannot occupy two sides")
+
+        order_edges = getattr(interpolation, "order_edges", None)
+        if callable(order_edges):
+            ordered_edges = list(order_edges(edge_list))
+            if (
+                len(ordered_edges) != 4
+                or {id(edge) for edge in ordered_edges}
+                != {id(edge) for edge in edge_list}
+            ):
+                raise ValueError(
+                    "order_edges must return the same four Edge objects"
+                )
+            edge_list = ordered_edges
 
         grid = np.asarray(interpolation(edge_list), dtype=float)
         if grid.ndim != 3 or min(grid.shape[:2]) < 2:

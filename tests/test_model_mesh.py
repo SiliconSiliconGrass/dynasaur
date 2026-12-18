@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import unittest
 
 import numpy as np
@@ -48,6 +49,45 @@ class InterpolationTest(unittest.TestCase):
         np.testing.assert_allclose(grid[:, 0], np.linspace((0, 0), (2, 0), 5))
         np.testing.assert_allclose(grid[-1, :], np.linspace((2, 0), (2, 1), 4))
 
+    def test_coons_accepts_any_edge_order_and_direction(self) -> None:
+        square = (
+            ((0.0, 0.0), (1.0, 0.0)),
+            ((1.0, 0.0), (1.0, 1.0)),
+            ((0.0, 1.0), (1.0, 1.0)),
+            ((0.0, 0.0), (0.0, 1.0)),
+        )
+        expected_corners = {
+            (0.0, 0.0),
+            (1.0, 0.0),
+            (1.0, 1.0),
+            (0.0, 1.0),
+        }
+        for permutation in itertools.permutations(square):
+            for reversed_flags in itertools.product((False, True), repeat=4):
+                edges = [
+                    segment(*(points[::-1] if reverse else points))
+                    for points, reverse in zip(permutation, reversed_flags)
+                ]
+                grid = Coons(2, 2)(edges)
+                corners = {
+                    tuple(np.round(grid[0, 0], 9)),
+                    tuple(np.round(grid[-1, 0], 9)),
+                    tuple(np.round(grid[-1, -1], 9)),
+                    tuple(np.round(grid[0, -1], 9)),
+                }
+                self.assertEqual(grid.shape, (3, 3, 2))
+                self.assertEqual(corners, expected_corners)
+
+    def test_coons_rejects_edges_that_do_not_close(self) -> None:
+        edges = [
+            segment((0.0, 0.0), (1.0, 0.0)),
+            segment((1.0, 0.0), (1.0, 1.0)),
+            segment((0.0, 1.0), (1.0, 1.0)),
+            segment((0.1, 0.0), (0.0, 1.0)),
+        ]
+        with self.assertRaisesRegex(ValueError, "closed quadrilateral"):
+            Coons(2, 2)(edges)
+
     def test_edge_sampling_uses_arc_length(self) -> None:
         edge = segment((0.0, 0.0), (1.0, 0.0), (1.0, 3.0))
         sampled = edge.sample(4)
@@ -67,6 +107,9 @@ class InterpolationTest(unittest.TestCase):
 
     def test_shared_edge_identity_reuses_nodes(self) -> None:
         shared = segment((1.0, 1.0), (1.0, 0.0))
+        second_bottom = segment((1.0, 0.0), (2.0, 0.0))
+        second_right = segment((2.0, 0.0), (2.0, 1.0))
+        second_top = segment((1.0, 1.0), (2.0, 1.0))
         mesh = Mesh2D()
         mesh.append(
             Coons(2, 2),
@@ -80,10 +123,12 @@ class InterpolationTest(unittest.TestCase):
         mesh.append(
             Coons(2, 2),
             [
-                segment((1.0, 0.0), (2.0, 0.0)),
-                segment((2.0, 0.0), (2.0, 1.0)),
-                segment((1.0, 1.0), (2.0, 1.0)),
+                # Deliberately unordered: Mesh2D must reuse the ordering
+                # chosen by Coons when registering shared boundary nodes.
+                second_top,
                 shared,
+                second_bottom,
+                second_right,
             ],
         )
         self.assertEqual(mesh.node_count, 15)

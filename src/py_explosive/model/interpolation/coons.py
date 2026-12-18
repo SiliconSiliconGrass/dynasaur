@@ -8,10 +8,27 @@ import numpy as np
 
 from ..mesh.edge import Edge
 
+_ENDPOINT_TOLERANCE = 1e-9
+
 
 def _distance_squared(left: np.ndarray, right: np.ndarray) -> float:
     difference = left - right
     return float(np.dot(difference, difference))
+
+
+def _same_point(left: np.ndarray, right: np.ndarray) -> bool:
+    return bool(
+        np.allclose(
+            left,
+            right,
+            rtol=0.0,
+            atol=_ENDPOINT_TOLERANCE,
+        )
+    )
+
+
+def _touches_point(edge: Edge, point: np.ndarray) -> bool:
+    return _same_point(edge.start, point) or _same_point(edge.end, point)
 
 
 def _orient_sample(
@@ -28,10 +45,11 @@ def _orient_sample(
 class Coons:
     """Bilinearly blended Coons patch.
 
-    Edges are ordered ``bottom, right, top, left``. Bottom and top normally run
-    left-to-right; right and left normally run bottom-to-top. Their stored
-    point direction may be reversed because this class orients each sampled
-    edge from the patch corners. The corner points must still agree.
+    The first edge is treated as ``bottom``. The remaining three edges may be
+    supplied in any order as long as all four edges form a closed loop:
+    neighbors are found by shared endpoints, and each edge's stored direction
+    is ignored. Bottom and top run left-to-right; right and left run
+    bottom-to-top in the resulting parameterization.
     """
 
     def __init__(
@@ -47,25 +65,71 @@ class Coons:
         self.v_cells = int(v_cells)
         self.reverse_bottom = bool(reverse_bottom)
 
-    def __call__(self, edges: Sequence[Edge]) -> np.ndarray:
-        if len(edges) != 4:
+    def order_edges(self, edges: Sequence[Edge]) -> list[Edge]:
+        """Return edges in ``bottom, right, top, left`` parameter order."""
+        edge_list = list(edges)
+        if len(edge_list) != 4:
             raise ValueError("a Coons patch requires four edges")
-        if any(not isinstance(edge, Edge) for edge in edges):
+        if any(not isinstance(edge, Edge) for edge in edge_list):
             raise TypeError("Coons edges must be Edge instances")
+        if len({edge.points.shape[1] for edge in edge_list}) != 1:
+            raise ValueError("all Coons edges must have the same dimensions")
 
-        bottom = edges[0].sample(self.u_cells)
+        bottom = edge_list[0]
+        if self.reverse_bottom:
+            bottom_start, bottom_end = bottom.end, bottom.start
+        else:
+            bottom_start, bottom_end = bottom.start, bottom.end
+        if _same_point(bottom_start, bottom_end):
+            raise ValueError("Coons bottom edge endpoints must be distinct")
+
+        remaining = edge_list[1:]
+        right_indices = [
+            index
+            for index, edge in enumerate(remaining)
+            if _touches_point(edge, bottom_end)
+        ]
+        left_indices = [
+            index
+            for index, edge in enumerate(remaining)
+            if _touches_point(edge, bottom_start)
+        ]
+        if len(right_indices) != 1 or len(left_indices) != 1:
+            raise ValueError(
+                "Coons edge endpoints do not form a closed quadrilateral"
+            )
+
+        right_index = right_indices[0]
+        left_index = left_indices[0]
+        if right_index == left_index:
+            raise ValueError(
+                "Coons edge endpoints do not form a closed quadrilateral"
+            )
+        top_index = next(
+            index
+            for index in range(3)
+            if index not in {right_index, left_index}
+        )
+        return [
+            bottom,
+            remaining[right_index],
+            remaining[top_index],
+            remaining[left_index],
+        ]
+
+    def __call__(self, edges: Sequence[Edge]) -> np.ndarray:
+        bottom_edge, right_edge, top_edge, left_edge = self.order_edges(edges)
+        bottom = bottom_edge.sample(self.u_cells)
         if self.reverse_bottom:
             bottom = bottom[::-1]
-        right = _orient_sample(edges[1], self.v_cells, bottom[-1])
-        left = _orient_sample(edges[3], self.v_cells, bottom[0])
-        top = _orient_sample(edges[2], self.u_cells, left[-1])
-        if len({edge.points.shape[1] for edge in edges}) != 1:
-            raise ValueError("all Coons edges must have the same dimensions")
+        right = _orient_sample(right_edge, self.v_cells, bottom[-1])
+        left = _orient_sample(left_edge, self.v_cells, bottom[0])
+        top = _orient_sample(top_edge, self.u_cells, left[-1])
 
         corners = (bottom[0], bottom[-1], left[-1], right[-1])
         expected = (left[0], right[0], top[0], top[-1])
         if not all(
-            np.allclose(left_corner, right_corner, rtol=0.0, atol=1e-9)
+            _same_point(left_corner, right_corner)
             for left_corner, right_corner in zip(corners, expected)
         ):
             raise ValueError("Coons edge endpoints do not form a closed quadrilateral")
